@@ -383,22 +383,24 @@ int zmk_combo_runtime_remove_combo(zmk_combo_runtime_id_t combo_id) {
         return -EINVAL;
     }
 
-    if (combo_idx == ZMK_COMBOS_LEN - 1) {
-        memset(&runtime_combos[combo_idx].combo, 0, sizeof(struct combo_cfg));
-        LOG_DBG("index %d has id %d", combo_idx, runtime_combos[combo_idx].id);
-
-    } else {
-        for (size_t i = ZMK_COMBOS_LEN - 1; i >= combo_id; i--) {
-            if (runtime_combos[i].combo.key_position_len > 0) {
-                memmove(&runtime_combos[combo_idx], &runtime_combos[combo_idx + 1],
-                        (i - combo_idx) * sizeof(runtime_combos[0]));
-                memset(&runtime_combos[i].combo, 0, sizeof(struct combo_cfg));
-                /* Ensure the removed ID isn't dropped, just placed at the end of the list */
-                runtime_combos[i].id = combo_id;
-                break;
-            }
+    /* Find the last used slot, shift the following combos (with their IDs) down by one,
+     * and put the removed ID on the freed slot at the end. The previous loop compared the
+     * slot index with the combo *ID*, so removing a combo whose ID was larger than the last
+     * used index silently did nothing. */
+    int last = combo_idx;
+    for (int i = ZMK_COMBOS_LEN - 1; i > combo_idx; i--) {
+        if (runtime_combos[i].combo.key_position_len > 0) {
+            last = i;
+            break;
         }
     }
+
+    if (last > combo_idx) {
+        memmove(&runtime_combos[combo_idx], &runtime_combos[combo_idx + 1],
+                (last - combo_idx) * sizeof(runtime_combos[0]));
+    }
+    memset(&runtime_combos[last].combo, 0, sizeof(struct combo_cfg));
+    runtime_combos[last].id = combo_id;
 
     LOG_DBG("index %d has id %d", combo_idx, runtime_combos[combo_idx].id);
     reindex_combos();
@@ -583,6 +585,7 @@ static int combos_handle_set(const char *name, size_t len, settings_read_cb read
     rc->combo.slow_release = stored_combo.core.slow_release != 0;
     rc->combo.require_prior_idle_ms = stored_combo.core.require_prior_idle_ms;
     rc->combo.timeout_ms = stored_combo.core.timeout_ms;
+    rc->combo.layer_mask = stored_combo.core.layer_mask;
 
     size_t num_of_positions =
         (len - sizeof(struct combo_settings_storage_core)) / sizeof(stored_combo.key_positions[0]);
